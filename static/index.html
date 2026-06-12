@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drone News</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0,0,0,0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .hidden { display: none; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f4f6f9;
+      color: #1a1a2e;
+      min-height: 100vh;
+    }
+
+    header {
+      background: #1a1a2e;
+      color: #fff;
+      padding: 1.25rem 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    header h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: 0.02em; }
+
+    .header-controls { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+
+    .search-bar { display: flex; gap: 0.5rem; }
+
+    .search-bar input {
+      padding: 0.5rem 0.75rem;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      outline: none;
+      width: 240px;
+    }
+
+    button {
+      padding: 0.5rem 1rem;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s, opacity 0.15s;
+      white-space: nowrap;
+    }
+
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-search { background: #e94560; color: #fff; }
+    .btn-search:hover:not(:disabled) { background: #c73652; }
+
+    .btn-refresh { background: #0f3460; color: #fff; }
+    .btn-refresh:hover:not(:disabled) { background: #0b2a4a; }
+
+    main { max-width: 1200px; margin: 2rem auto; padding: 0 1.5rem; }
+
+    .meta-row { margin-bottom: 1.25rem; font-size: 0.9rem; color: #555; min-height: 1.25em; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 1.5rem;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+
+    .card:hover { transform: translateY(-3px); box-shadow: 0 6px 18px rgba(0,0,0,0.12); }
+
+    .card-image { width: 100%; height: 180px; object-fit: cover; display: block; }
+
+    .card-image-placeholder {
+      width: 100%;
+      height: 180px;
+      background: linear-gradient(135deg, #dde2ea 0%, #c5cdd8 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #8a96a3;
+      font-size: 2.5rem;
+    }
+
+    .card-body { padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.5rem; flex: 1; }
+
+    .card-meta { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+
+    .badge {
+      background: #e8edf5;
+      color: #4a5568;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .card-date { font-size: 0.78rem; color: #888; }
+    .card-title { font-size: 1rem; font-weight: 700; line-height: 1.35; }
+
+    .card-desc {
+      font-size: 0.88rem;
+      color: #555;
+      line-height: 1.5;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .card-author { font-size: 0.8rem; color: #777; margin-top: auto; padding-top: 0.25rem; }
+
+    .card-link {
+      display: inline-block;
+      margin-top: 0.75rem;
+      padding: 0.45rem 0.9rem;
+      background: #1a1a2e;
+      color: #fff;
+      text-decoration: none;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      align-self: flex-start;
+      transition: background 0.15s;
+    }
+
+    .card-link:hover { background: #e94560; }
+
+    .state-box { text-align: center; padding: 4rem 1rem; color: #777; }
+    .state-box .icon { font-size: 3rem; margin-bottom: 0.75rem; }
+    .state-box p { font-size: 1rem; }
+
+    .spinner {
+      width: 44px; height: 44px;
+      border: 4px solid #dde2ea;
+      border-top-color: #e94560;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      margin: 0 auto 1rem;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .notification {
+      padding: 0.75rem 1rem;
+      border-radius: 6px;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+
+    .notification.success { background: #d1fae5; color: #065f46; }
+    .notification.error   { background: #fee2e2; color: #991b1b; }
+
+    /* Responsive */
+    @media (max-width: 600px) {
+      header { flex-direction: column; align-items: flex-start; padding: 1rem; }
+      .header-controls { width: 100%; flex-direction: column; align-items: stretch; }
+      .search-bar { flex-direction: column; width: 100%; }
+      .search-bar input { width: 100%; }
+      .btn-search { width: 100%; }
+      .btn-refresh { width: 100%; }
+      main { padding: 0 1rem; }
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>&#x1F6F8; Drone News</h1>
+  <div class="header-controls">
+    <div class="search-bar">
+      <label for="searchInput" class="sr-only">Search articles</label>
+      <input id="searchInput" type="text" placeholder="Search articles..." />
+      <button id="searchBtn" class="btn-search" type="button">Search</button>
+    </div>
+    <button id="refreshBtn" class="btn-refresh" type="button">Refresh latest news</button>
+  </div>
+</header>
+
+<main>
+  <div id="notification" class="hidden" aria-live="polite"></div>
+  <div class="meta-row" id="metaRow"></div>
+  <div id="content"></div>
+</main>
+
+<script>
+  'use strict';
+
+  const searchInput    = document.getElementById('searchInput');
+  const searchBtn      = document.getElementById('searchBtn');
+  const refreshBtn     = document.getElementById('refreshBtn');
+  const metaRowEl      = document.getElementById('metaRow');
+  const contentEl      = document.getElementById('content');
+  const notificationEl = document.getElementById('notification');
+
+  let latestRequestId     = 0;
+  let notificationTimeout = null;
+
+  function isHttpUrl(value) {
+    if (typeof value !== 'string') return false;
+    try {
+      const u = new URL(value);
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+
+  function formatDate(iso) {
+    if (!iso) return 'Unknown date';
+    try {
+      const d = new Date(iso);
+      return isNaN(d.getTime())
+        ? 'Unknown date'
+        : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    } catch {
+      return 'Unknown date';
+    }
+  }
+
+  function setControlsDisabled(disabled) {
+    searchBtn.disabled   = disabled;
+    searchInput.disabled = disabled;
+    refreshBtn.disabled  = disabled;
+  }
+
+  function showNotification(message, type) {
+    clearTimeout(notificationTimeout);
+    notificationEl.textContent = message;
+    notificationEl.className   = `notification ${type}`;
+    notificationTimeout = setTimeout(() => {
+      notificationEl.className = 'hidden';
+    }, 6000);
+  }
+
+  function buildPlaceholder() {
+    const el = document.createElement('div');
+    el.className = 'card-image-placeholder';
+    el.setAttribute('aria-hidden', 'true');
+    el.textContent = '🛸';
+    return el;
+  }
+
+  function buildCard(a) {
+    const card = document.createElement('div');
+    card.className = 'card';
+
+    if (isHttpUrl(a.image_url)) {
+      const img = document.createElement('img');
+      img.className = 'card-image';
+      img.src = a.image_url;
+      img.alt = '';
+      img.loading = 'lazy';
+      const placeholder = buildPlaceholder();
+      placeholder.style.display = 'none';
+      img.addEventListener('error', () => {
+        img.style.display = 'none';
+        placeholder.style.display = 'flex';
+      });
+      card.appendChild(img);
+      card.appendChild(placeholder);
+    } else {
+      card.appendChild(buildPlaceholder());
+    }
+
+    const body = document.createElement('div');
+    body.className = 'card-body';
+
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'card-meta';
+
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = a.source_name || 'Unknown source';
+    metaDiv.appendChild(badge);
+
+    const dateSpan = document.createElement('span');
+    dateSpan.className = 'card-date';
+    dateSpan.textContent = formatDate(a.published_at);
+    metaDiv.appendChild(dateSpan);
+    body.appendChild(metaDiv);
+
+    const titleEl = document.createElement('div');
+    titleEl.className = 'card-title';
+    titleEl.textContent = a.title;
+    body.appendChild(titleEl);
+
+    if (a.description) {
+      const desc = document.createElement('p');
+      desc.className = 'card-desc';
+      desc.textContent = a.description;
+      body.appendChild(desc);
+    }
+
+    const authorEl = document.createElement('div');
+    authorEl.className = 'card-author';
+    authorEl.textContent = a.author ? `By ${a.author}` : 'Unknown author';
+    body.appendChild(authorEl);
+
+    if (isHttpUrl(a.url)) {
+      const link = document.createElement('a');
+      link.className = 'card-link';
+      link.href = a.url;
+      link.textContent = 'Read article →';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      body.appendChild(link);
+    }
+
+    card.appendChild(body);
+    return card;
+  }
+
+  function renderSpinner() {
+    metaRowEl.textContent = '';
+    contentEl.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'state-box';
+    const spinner = document.createElement('div');
+    spinner.className = 'spinner';
+    spinner.setAttribute('role', 'status');
+    spinner.setAttribute('aria-label', 'Loading');
+    const p = document.createElement('p');
+    p.textContent = 'Loading articles...';
+    box.appendChild(spinner);
+    box.appendChild(p);
+    contentEl.appendChild(box);
+  }
+
+  function renderEmpty(keyword) {
+    metaRowEl.textContent = '';
+    contentEl.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'state-box';
+    const icon = document.createElement('div');
+    icon.className = 'icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = '📰';
+    const p = document.createElement('p');
+    p.textContent = keyword
+      ? `No articles found for "${keyword}". Try a different keyword.`
+      : 'No articles yet. Click "Refresh latest news" to fetch the latest drone news.';
+    box.appendChild(icon);
+    box.appendChild(p);
+    contentEl.appendChild(box);
+  }
+
+  function renderError() {
+    metaRowEl.textContent = '';
+    contentEl.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'state-box';
+    const icon = document.createElement('div');
+    icon.className = 'icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = '⚠️';
+    const p = document.createElement('p');
+    p.textContent = 'Failed to load news. Please try again later.';
+    box.appendChild(icon);
+    box.appendChild(p);
+    contentEl.appendChild(box);
+  }
+
+  function renderArticles(articles, total, keyword) {
+    const fallbackTotal = typeof total === 'number' ? total : articles.length;
+    metaRowEl.textContent =
+      `Showing ${articles.length} of ${fallbackTotal} result${fallbackTotal !== 1 ? 's' : ''}` +
+      (keyword ? ` for "${keyword}"` : '');
+
+    contentEl.innerHTML = '';
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+    articles.forEach(a => grid.appendChild(buildCard(a)));
+    contentEl.appendChild(grid);
+  }
+
+  async function fetchNews(keyword) {
+    const requestId = ++latestRequestId;
+    setControlsDisabled(true);
+    renderSpinner();
+
+    const params = new URLSearchParams({ limit: '20' });
+    if (keyword) params.set('keyword', keyword);
+
+    try {
+      const resp = await fetch(`/api/news?${params}`);
+      if (requestId !== latestRequestId) return;
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+      const data = await resp.json();
+      if (requestId !== latestRequestId) return;
+
+      if (!Array.isArray(data.articles)) { renderError(); return; }
+
+      if (data.articles.length === 0) {
+        renderEmpty(keyword);
+      } else {
+        renderArticles(data.articles, data.total, keyword);
+      }
+    } catch (err) {
+      if (requestId !== latestRequestId) return;
+      console.error('Failed to load news:', err);
+      renderError();
+    } finally {
+      if (requestId === latestRequestId) setControlsDisabled(false);
+    }
+  }
+
+  async function handleRefresh() {
+    setControlsDisabled(true);
+    notificationEl.className = 'hidden';
+
+    try {
+      const resp = await fetch('/api/news/refresh', { method: 'POST' });
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({}));
+        console.error('Refresh failed:', resp.status, body);
+        const msg = resp.status === 503
+          ? 'Refresh is unavailable. Please make sure the News API key is configured.'
+          : 'Refresh failed. Please try again later.';
+        showNotification(msg, 'error');
+        setControlsDisabled(false);
+        return;
+      }
+      const data = await resp.json();
+      const saved = typeof data.saved === 'number' ? data.saved : 0;
+      showNotification(
+        `Refreshed — ${saved} new article${saved !== 1 ? 's' : ''} saved.`,
+        'success'
+      );
+      await fetchNews(searchInput.value.trim());
+    } catch (err) {
+      console.error('Refresh error:', err);
+      showNotification('Refresh failed. Please check your connection and try again.', 'error');
+      setControlsDisabled(false);
+    }
+  }
+
+  function onSearch() { fetchNews(searchInput.value.trim()); }
+
+  searchBtn.addEventListener('click', onSearch);
+  refreshBtn.addEventListener('click', handleRefresh);
+  searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') onSearch(); });
+  searchInput.addEventListener('input', () => {
+    if (searchInput.value.trim() === '') fetchNews('');
+  });
+
+  fetchNews('');
+</script>
+</body>
+</html>

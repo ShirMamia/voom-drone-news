@@ -1,8 +1,10 @@
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import AsyncGenerator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 
 from app import models  # noqa: F401  # Ensures SQLAlchemy models are registered.
 from app.config import settings
@@ -12,6 +14,9 @@ from app.routers import news
 from app.schemas import HealthOut
 
 logger = logging.getLogger(__name__)
+
+_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+_INDEX_FILE = _STATIC_DIR / "index.html"
 
 
 @asynccontextmanager
@@ -53,3 +58,10 @@ app.include_router(news.router)
 @app.get("/health", response_model=HealthOut, tags=["meta"])
 def health_check() -> HealthOut:
     return HealthOut(status="ok")
+
+
+@app.get("/", include_in_schema=False)
+def serve_frontend() -> FileResponse:
+    if not _INDEX_FILE.exists():
+        raise HTTPException(status_code=404, detail="Frontend not found")
+    return FileResponse(_INDEX_FILE)

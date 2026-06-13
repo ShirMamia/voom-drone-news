@@ -11,6 +11,7 @@ from app.models import Article
 # `from app.news_client import fetch_articles`, so we patch that bound name.
 _PATCH_TARGET = "app.ingestion.fetch_articles"
 
+# All required fields present; title and description contain drone-related terms.
 _VALID_RAW = {
     "title": "Drone spotted over airport",
     "url": "https://example.com/drone-airport",
@@ -20,6 +21,18 @@ _VALID_RAW = {
     "description": "A drone was spotted near the runway.",
     "urlToImage": "https://example.com/image.jpg",
     "content": "Full article content here.",
+}
+
+# Structurally valid but contains no drone-related terms in title, description, or content.
+_IRRELEVANT_RAW = {
+    "title": "Celebrity news update",
+    "url": "https://example.com/celeb-news",
+    "publishedAt": "2024-06-01T12:00:00Z",
+    "source": {"name": "EntertainmentWeekly"},
+    "author": "John Smith",
+    "description": "A famous actor attended the premiere.",
+    "urlToImage": None,
+    "content": "The event was attended by many celebrities.",
 }
 
 
@@ -70,9 +83,15 @@ class TestRunIngestionDatabaseState:
         assert a.image_url == "https://example.com/image.jpg"
         assert a.content == "Full article content here."
 
+    def test_invalid_article_leaves_db_empty(self, db):
+        raw = {**_VALID_RAW, "title": None, "url": "https://example.com/notitle"}
+        with _patch_fetch([raw]):
+            run_ingestion(db)
+        assert _count_articles(db) == 0
+
     def test_optional_fields_are_none_when_absent(self, db):
         raw = {
-            "title": "Minimal article",
+            "title": "Minimal drone article",
             "url": "https://example.com/minimal",
             "publishedAt": "2024-06-01T12:00:00Z",
         }
@@ -87,7 +106,7 @@ class TestRunIngestionDatabaseState:
 
     def test_empty_optional_strings_become_none(self, db):
         raw = {
-            "title": "Article with blank optionals",
+            "title": "Drone article with blank optionals",
             "url": "https://example.com/blank-optionals",
             "publishedAt": "2024-06-01T12:00:00Z",
             "source": {"name": ""},
@@ -203,8 +222,110 @@ class TestRunIngestionMixedBatch:
         """One valid, one invalid (missing title), one duplicate — exactly one row saved."""
         valid_a = {**_VALID_RAW, "url": "https://example.com/a"}
         invalid = {**_VALID_RAW, "title": None, "url": "https://example.com/invalid"}
-        duplicate_a = {**_VALID_RAW, "url": "https://example.com/a", "title": "Dupe title"}
+        duplicate_a = {**_VALID_RAW, "url": "https://example.com/a", "title": "Drone dupe title"}
         with _patch_fetch([valid_a, invalid, duplicate_a]):
+            counts = run_ingestion(db)
+        assert counts["fetched"] == 3
+        assert counts["saved"] == 1
+        assert counts["skipped_invalid"] == 1
+        assert counts["skipped_duplicates"] == 1
+        assert _count_articles(db) == 1
+
+
+class TestRunIngestionRelevanceFilter:
+    def test_drone_term_in_title_is_saved(self, db):
+        raw = {**_IRRELEVANT_RAW, "title": "Military drone strike reported near border"}
+        with _patch_fetch([raw]):
+            counts = run_ingestion(db)
+        assert counts["saved"] == 1
+        assert counts["skipped_invalid"] == 0
+
+    def test_uav_in_description_is_saved(self, db):
+        raw = {
+            **_IRRELEVANT_RAW,
+            "title": "Security alert at airfield",
+            "description": "A UAV was detected flying at low altitude over the restricted zone.",
+        }
+        with _patch_fetch([raw]):
+            counts = run_ingestion(db)
+        assert counts["saved"] == 1
+        assert counts["skipped_invalid"] == 0
+
+    def test_plural_uavs_in_description_is_saved(self, db):
+        raw = {
+            **_IRRELEVANT_RAW,
+            "title": "Airspace restriction update",
+            "description": "Multiple UAVs were detected in the restricted airspace.",
+        }
+        with _patch_fetch([raw]):
+            counts = run_ingestion(db)
+        assert counts["saved"] == 1
+        assert counts["skipped_invalid"] == 0
+
+    def test_quadcopter_in_content_is_saved(self, db):
+        raw = {
+            **_IRRELEVANT_RAW,
+            "title": "Technology roundup",
+            "description": None,
+            "content": "The latest quadcopter models offer improved battery life.",
+        }
+        with _patch_fetch([raw]):
+            counts = run_ingestion(db)
+        assert counts["saved"] == 1
+        assert counts["skipped_invalid"] == 0
+
+    def test_phrase_term_in_content_is_saved(self, db):
+        raw = {
+            **_IRRELEVANT_RAW,
+            "title": "Aviation weekly",
+            "description": None,
+            "content": "Regulations on unmanned aerial vehicle usage were updated today.",
+        }
+        with _patch_fetch([raw]):
+            counts = run_ingestion(db)
+        assert counts["saved"] == 1
+        assert counts["skipped_invalid"] == 0
+
+    def test_irrelevant_article_is_counted_as_skipped_invalid(self, db):
+        with _patch_fetch([_IRRELEVANT_RAW]):
+            counts = run_ingestion(db)
+        assert counts["saved"] == 0
+        assert counts["skipped_invalid"] == 1
+
+    def test_irrelevant_article_is_not_persisted(self, db):
+        with _patch_fetch([_IRRELEVANT_RAW]):
+            run_ingestion(db)
+        assert _count_articles(db) == 0
+
+    def test_source_name_alone_does_not_satisfy_relevance(self, db):
+        """Drone term in source name must not bypass the title/description/content check."""
+        raw = {**_IRRELEVANT_RAW, "source": {"name": "DroneWatch"}}
+        with _patch_fetch([raw]):
+            counts = run_ingestion(db)
+        assert counts["saved"] == 0
+        assert counts["skipped_invalid"] == 1
+        assert _count_articles(db) == 0
+
+    def test_drone_term_embedded_in_larger_word_is_not_matched(self, db):
+        """Word-boundary matching must prevent 'drone' inside 'superdroneology' from matching."""
+        raw = {
+            **_IRRELEVANT_RAW,
+            "title": "The superdroneology conference report",
+            "description": "notuavrelated news from this week.",
+            "content": "Nothing aerial here.",
+        }
+        with _patch_fetch([raw]):
+            counts = run_ingestion(db)
+        assert counts["saved"] == 0
+        assert counts["skipped_invalid"] == 1
+        assert _count_articles(db) == 0
+
+    def test_mixed_batch_with_irrelevant_article(self, db):
+        """One valid drone article, one irrelevant, one drone duplicate — one row saved."""
+        drone_a = {**_VALID_RAW, "url": "https://example.com/drone-a"}
+        irrelevant = {**_IRRELEVANT_RAW}
+        drone_a_dup = {**_VALID_RAW, "url": "https://example.com/drone-a", "title": "Drone dupe"}
+        with _patch_fetch([drone_a, irrelevant, drone_a_dup]):
             counts = run_ingestion(db)
         assert counts["fetched"] == 3
         assert counts["saved"] == 1

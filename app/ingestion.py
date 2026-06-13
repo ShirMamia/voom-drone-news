@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -10,6 +11,23 @@ from app.models import Article
 from app.news_client import fetch_articles
 
 logger = logging.getLogger(__name__)
+
+# Single-word terms use word-boundary matching to avoid false substring matches.
+# Phrase terms use simple lowercase substring matching.
+_DRONE_WORD_PATTERN = re.compile(
+    r'\b(?:drone|drones|uav|uavs|quadcopter|multicopter)\b',
+)
+_DRONE_PHRASE_TERMS = (
+    "unmanned aerial vehicle",
+    "unmanned aircraft",
+)
+
+
+def _is_drone_related(*values: str | None) -> bool:
+    combined = " ".join(v for v in values if v).lower()
+    if _DRONE_WORD_PATTERN.search(combined):
+        return True
+    return any(phrase in combined for phrase in _DRONE_PHRASE_TERMS)
 
 
 def run_ingestion(db: Session) -> dict[str, int]:
@@ -87,17 +105,23 @@ def _parse_article(raw: Any) -> Article | None:
     if published_at is None:
         return None
 
+    description = _clean_optional_str(raw.get("description"))
+    content = _clean_optional_str(raw.get("content"))
+
+    if not _is_drone_related(title, description, content):
+        return None
+
     source = raw.get("source")
     source_name = _clean_optional_str(source.get("name") if isinstance(source, dict) else None)
 
     return Article(
         title=title,
-        description=_clean_optional_str(raw.get("description")),
+        description=description,
         url=url,
         source_name=source_name,
         author=_clean_optional_str(raw.get("author")),
         published_at=published_at,
         image_url=_clean_optional_str(raw.get("urlToImage")),
-        content=_clean_optional_str(raw.get("content")),
+        content=content,
         fetched_at=datetime.now(timezone.utc),
     )

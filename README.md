@@ -17,9 +17,34 @@ A lightweight news aggregation service that fetches drone-related articles from 
 
 ---
 
+## Assignment Compliance
+
+### Base Requirements
+
+| Requirement | Status | Implementation |
+|---|---|---|
+| Application for drone-news audience | Implemented | FastAPI backend + responsive web UI for browsing drone news |
+| Store and maintain worldwide drone news via News API | Implemented | `app/news_client.py` fetches from News API; relevance filter applied before persistence |
+| Persistent storage | Implemented | SQLite via SQLAlchemy 2.x; `drone_news.db` file survives restarts |
+| HTTP server returning latest news | Implemented | `GET /api/news` — paginated JSON with `articles` and `total` |
+| Keyword content filtering | Implemented | `keyword` query param; case-insensitive search across title, description, content, author, and source name |
+| Web page showing recent headlines | Implemented | `static/index.html` served at `GET /` |
+| Search from the web page | Implemented | Search input + button triggers `GET /api/news?keyword=` and updates the displayed results |
+
+### Bonus Requirements
+
+| Requirement | Status | Implementation |
+|---|---|---|
+| Enhanced web page | Implemented | Responsive CSS grid; article cards with image/placeholder, title, source, author, date, description; loading, error, and empty states; one-click refresh; keyboard support |
+| Author information endpoint | Not implemented | Optional bonus; out of scope for this submission — see [Limitations](#limitations-and-potential-improvements) |
+| Unit tests | Implemented | 62 tests across `test_crud.py`, `test_ingestion.py`, `test_api.py`; isolated in-memory SQLite; no real News API calls |
+
+---
+
 ## Features
 
 - Fetch recent drone-related articles from News API on demand
+- Drone-relevance filter applied before persistence: only articles whose title, description, or content mention drone-related terms are stored; source name alone does not qualify an article
 - Persist articles to a local SQLite database
 - URL-based duplicate prevention — the same article is never stored twice
 - Case-insensitive keyword search across title, description, content, author, and source name
@@ -41,7 +66,7 @@ voom-drone-news/
 │   ├── schemas.py         # Pydantic response schemas
 │   ├── crud.py            # DB read/write helpers
 │   ├── news_client.py     # News API HTTP client
-│   ├── ingestion.py       # Fetch → parse → save pipeline
+│   ├── ingestion.py       # Fetch → validate → filter → save pipeline
 │   └── routers/
 │       └── news.py        # /api/news endpoints
 ├── static/
@@ -157,7 +182,7 @@ python -m pytest tests/ -v
 Current result:
 
 ```
-51 passed
+62 passed
 ```
 
 ---
@@ -184,6 +209,7 @@ All variables are optional except `NEWS_API_KEY` (required for refresh). Default
 - **Manual refresh** — avoids consuming News API quota unintentionally; the server starts cleanly without a key.
 - **URL deduplication** — unique constraint on `articles.url` with per-row `IntegrityError` handling ensures idempotent ingestion.
 - **Startup refresh is opt-in** — `NEWS_REFRESH_ON_STARTUP=true` enables it; if the key is missing the server logs a warning and continues normally.
+- **Drone-relevance filtering** — after fetching from News API, each article is checked against drone-related terms (single words via word-boundary regex; phrases via substring match) across title, description, and content. Articles that do not match are discarded before persistence. Source name is intentionally excluded from this check to avoid false positives.
 
 ---
 
@@ -193,4 +219,10 @@ All variables are optional except `NEWS_API_KEY` (required for refresh). Default
 - **No background scheduler** — refresh is triggered manually via the UI or API.
 - **No authentication** — endpoints are open; not suitable for production as-is.
 - **No deployment configuration** — no Docker, no CI/CD pipeline.
-- **Author detail endpoint** not implemented (optional requirement, out of scope).
+- **No location data** — News API does not provide a consistent location field; location is not displayed.
+- **Author information endpoint not implemented** (optional bonus requirement, out of scope for this submission). A future iteration would:
+  - Add `GET /api/authors/{author_name}`
+  - Normalize the author name (trim, lowercase, handle multi-word names)
+  - Query the Wikipedia API or a similar public source for a short bio and profile URL
+  - Return the result when available; return a structured "not found" response for missing or ambiguous names
+  - Cache results to avoid redundant lookups on repeated requests

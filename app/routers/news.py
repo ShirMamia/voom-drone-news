@@ -4,10 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app import crud
+from app.author_client import fetch_author_info
 from app.database import get_db
 from app.ingestion import run_ingestion
+from app.models import Article
 from app.news_client import NewsAPIError
-from app.schemas import NewsListOut, RefreshResult
+from app.schemas import AuthorInfoOut, NewsListOut, RefreshResult
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +43,44 @@ def get_news(
         offset=offset,
     )
     return NewsListOut(articles=articles, total=total)
+
+
+@router.get("/api/news/{article_id}/author", response_model=AuthorInfoOut)
+def get_article_author_info(
+    article_id: int,
+    db: Session = Depends(get_db),
+) -> AuthorInfoOut:
+    article = db.get(Article, article_id)
+    if article is None:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    author = (article.author or "").strip()
+    if not author:
+        return AuthorInfoOut(article_id=article.id, author=None, available=False)
+
+    try:
+        info = fetch_author_info(author)
+    except Exception:
+        logger.exception("Unexpected error during author lookup for article %d", article.id)
+        info = None
+
+    if info is None:
+        return AuthorInfoOut(
+            article_id=article.id,
+            author=author,
+            available=False,
+            source="wikipedia",
+        )
+
+    return AuthorInfoOut(
+        article_id=article.id,
+        author=author,
+        available=True,
+        source="wikipedia",
+        title=info["title"],
+        summary=info["summary"],
+        url=info["url"],
+    )
 
 
 @router.post("/api/news/refresh", response_model=RefreshResult)

@@ -36,8 +36,8 @@ A lightweight news aggregation service that fetches drone-related articles from 
 | Requirement | Status | Implementation |
 |---|---|---|
 | Enhanced web page | Implemented | Responsive CSS grid; article cards with image/placeholder, title, source, author, date, description; loading, error, and empty states; one-click refresh; keyboard support |
-| Author information endpoint | Not implemented | Optional bonus; out of scope for this submission — see [Limitations](#limitations-and-potential-improvements) |
-| Unit tests | Implemented | 62 tests across `test_crud.py`, `test_ingestion.py`, `test_api.py`; isolated in-memory SQLite; no real News API calls |
+| Author information endpoint | Implemented | `GET /api/news/{article_id}/author` — looks up the article's author on Wikipedia via the REST API; returns structured JSON with availability, title, summary, and URL |
+| Unit tests | Implemented | 68 tests across `test_crud.py`, `test_ingestion.py`, `test_api.py`; isolated in-memory SQLite; no real external API calls |
 
 ---
 
@@ -48,6 +48,7 @@ A lightweight news aggregation service that fetches drone-related articles from 
 - Persist articles to a local SQLite database
 - URL-based duplicate prevention — the same article is never stored twice
 - Case-insensitive keyword search across title, description, content, author, and source name
+- Author information lookup via Wikipedia REST API (`GET /api/news/{id}/author`)
 - Responsive web UI for browsing, searching, and triggering a refresh
 - Health check endpoint
 - Interactive API docs via Swagger UI (`/docs`)
@@ -66,6 +67,7 @@ voom-drone-news/
 │   ├── schemas.py         # Pydantic response schemas
 │   ├── crud.py            # DB read/write helpers
 │   ├── news_client.py     # News API HTTP client
+│   ├── author_client.py   # Wikipedia author lookup client
 │   ├── ingestion.py       # Fetch → validate → filter → save pipeline
 │   └── routers/
 │       └── news.py        # /api/news endpoints
@@ -142,6 +144,7 @@ Then open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) in a browser.
 | `GET` | `/health` | Health check — returns `{"status": "ok"}` |
 | `GET` | `/api/news` | List articles (supports `keyword`, `limit`, `offset`) |
 | `GET` | `/api/news?keyword=<text>` | Filter articles by keyword |
+| `GET` | `/api/news/{article_id}/author` | Look up author information for a stored article |
 | `POST` | `/api/news/refresh` | Fetch drone-related articles from News API and save new ones |
 | `GET` | `/docs` | Interactive Swagger UI |
 
@@ -153,6 +156,20 @@ Then open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) in a browser.
 | `limit` | int | 20 | 1–100 |
 | `offset` | int | 0 | ≥ 0 |
 
+### Response for `GET /api/news/{article_id}/author`
+
+| Field | Type | Description |
+|---|---|---|
+| `article_id` | int | ID of the article |
+| `author` | string \| null | Author name as stored; null if article has none |
+| `available` | bool | True when Wikipedia returned a standard page |
+| `source` | string \| null | `"wikipedia"` when a lookup was attempted; null otherwise |
+| `title` | string \| null | Wikipedia page title |
+| `summary` | string \| null | Wikipedia page extract |
+| `url` | string \| null | Wikipedia desktop URL |
+
+Returns `404` when the article does not exist. Returns `200` with `available: false` when the author is missing, not found on Wikipedia, or the lookup encounters an error.
+
 ---
 
 ## Running Tests
@@ -161,7 +178,7 @@ Then open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) in a browser.
 python -m pytest tests/ -v
 ```
 
-All tests should pass. No real News API calls are made during testing — external calls are patched and the test suite uses an isolated in-memory SQLite database.
+All tests should pass. No real external API calls are made during testing — all outbound calls are patched and the test suite uses an isolated in-memory SQLite database.
 
 To run a single file:
 
@@ -182,7 +199,7 @@ python -m pytest tests/ -v
 Current result:
 
 ```
-62 passed
+68 passed
 ```
 
 ---
@@ -210,6 +227,7 @@ All variables are optional except `NEWS_API_KEY` (required for refresh). Default
 - **URL deduplication** — unique constraint on `articles.url` with per-row `IntegrityError` handling ensures idempotent ingestion.
 - **Startup refresh is opt-in** — `NEWS_REFRESH_ON_STARTUP=true` enables it; if the key is missing the server logs a warning and continues normally.
 - **Drone-relevance filtering** — after fetching from News API, each article is checked against drone-related terms (single words via word-boundary regex; phrases via substring match) across title, description, and content. Articles that do not match are discarded before persistence. Source name is intentionally excluded from this check to avoid false positives.
+- **Author lookup is best-effort** — Wikipedia is queried by normalized author name with a short timeout. Disambiguation pages and non-standard page types are rejected. Network or lookup failures return `available: false` without crashing the endpoint.
 
 ---
 
@@ -220,9 +238,4 @@ All variables are optional except `NEWS_API_KEY` (required for refresh). Default
 - **No authentication** — endpoints are open; not suitable for production as-is.
 - **No deployment configuration** — no Docker, no CI/CD pipeline.
 - **No location data** — News API does not provide a consistent location field; location is not displayed.
-- **Author information endpoint not implemented** (optional bonus requirement, out of scope for this submission). A future iteration would:
-  - Add `GET /api/authors/{author_name}`
-  - Normalize the author name (trim, lowercase, handle multi-word names)
-  - Query the Wikipedia API or a similar public source for a short bio and profile URL
-  - Return the result when available; return a structured "not found" response for missing or ambiguous names
-  - Cache results to avoid redundant lookups on repeated requests
+- **Author lookup availability** depends on whether the author has a standard Wikipedia page and whether the name matches unambiguously. Ambiguous or uncommon names will return `available: false`.

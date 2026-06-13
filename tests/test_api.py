@@ -15,6 +15,15 @@ _MOCK_COUNTS = {
     "skipped_invalid": 1,
 }
 
+# Patch target: news.py binds `fetch_author_info` via `from app.author_client import fetch_author_info`.
+_PATCH_AUTHOR = "app.routers.news.fetch_author_info"
+
+_MOCK_AUTHOR_INFO = {
+    "title": "Jane Smith",
+    "summary": "Jane Smith is a journalist and author.",
+    "url": "https://en.wikipedia.org/wiki/Jane_Smith",
+}
+
 
 class TestHealthEndpoint:
     def test_returns_200_with_ok_status(self, client):
@@ -111,6 +120,116 @@ class TestGetNewsEndpoint:
     def test_keyword_longer_than_200_chars_returns_422(self, client):
         long_keyword = "a" * 201
         assert client.get(f"/api/news?keyword={long_keyword}").status_code == 422
+
+
+class TestAuthorInfoEndpoint:
+    def test_missing_article_returns_404(self, client):
+        resp = client.get("/api/news/999/author")
+
+        assert resp.status_code == 404
+        assert "Article not found" in resp.json()["detail"]
+
+    def test_article_with_null_author_returns_unavailable(self, client, db):
+        save_articles(db, [
+            make_article(url="https://example.com/null-author", author=None)
+        ])
+
+        article = client.get("/api/news").json()["articles"][0]
+        resp = client.get(f"/api/news/{article['id']}/author")
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["article_id"] == article["id"]
+        assert data["author"] is None
+        assert data["available"] is False
+        assert data["source"] is None
+        assert data["title"] is None
+        assert data["summary"] is None
+        assert data["url"] is None
+
+    def test_article_with_blank_author_returns_unavailable(self, client, db):
+        save_articles(db, [
+            make_article(url="https://example.com/blank-author", author="   ")
+        ])
+
+        article = client.get("/api/news").json()["articles"][0]
+        resp = client.get(f"/api/news/{article['id']}/author")
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["article_id"] == article["id"]
+        assert data["author"] is None
+        assert data["available"] is False
+        assert data["source"] is None
+        assert data["title"] is None
+        assert data["summary"] is None
+        assert data["url"] is None
+
+    def test_author_lookup_success_returns_wikipedia_info(self, client, db):
+        save_articles(db, [
+            make_article(
+                url="https://example.com/author-success",
+                author="  Jane Smith  ",
+            )
+        ])
+
+        article = client.get("/api/news").json()["articles"][0]
+        with patch(_PATCH_AUTHOR, return_value=_MOCK_AUTHOR_INFO) as mock_lookup:
+            resp = client.get(f"/api/news/{article['id']}/author")
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["article_id"] == article["id"]
+        assert data["author"] == "Jane Smith"
+        assert data["available"] is True
+        assert data["source"] == "wikipedia"
+        assert data["title"] == _MOCK_AUTHOR_INFO["title"]
+        assert data["summary"] == _MOCK_AUTHOR_INFO["summary"]
+        assert data["url"] == _MOCK_AUTHOR_INFO["url"]
+        mock_lookup.assert_called_once_with("Jane Smith")
+
+    def test_author_lookup_none_returns_unavailable(self, client, db):
+        save_articles(db, [
+            make_article(url="https://example.com/author-none", author="Jane Smith")
+        ])
+
+        article = client.get("/api/news").json()["articles"][0]
+        with patch(_PATCH_AUTHOR, return_value=None) as mock_lookup:
+            resp = client.get(f"/api/news/{article['id']}/author")
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["article_id"] == article["id"]
+        assert data["author"] == "Jane Smith"
+        assert data["available"] is False
+        assert data["source"] == "wikipedia"
+        assert data["title"] is None
+        assert data["summary"] is None
+        assert data["url"] is None
+        mock_lookup.assert_called_once_with("Jane Smith")
+
+    def test_author_lookup_exception_returns_unavailable(self, client, db):
+        save_articles(db, [
+            make_article(
+                url="https://example.com/author-exception",
+                author="Jane Smith",
+            )
+        ])
+
+        article = client.get("/api/news").json()["articles"][0]
+        with patch(_PATCH_AUTHOR, side_effect=RuntimeError("boom")) as mock_lookup:
+            resp = client.get(f"/api/news/{article['id']}/author")
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["article_id"] == article["id"]
+        assert data["author"] == "Jane Smith"
+        assert data["available"] is False
+        assert data["source"] == "wikipedia"
+        assert data["title"] is None
+        assert data["summary"] is None
+        assert data["url"] is None
+        mock_lookup.assert_called_once_with("Jane Smith")
 
 
 class TestRefreshEndpoint:

@@ -33,3 +33,13 @@ class RefreshResult(BaseModel):
 
 class HealthOut(BaseModel):
     status: Literal["ok"]
+
+
+class AuthorInfoOut(BaseModel):
+    article_id: int
+    author: str | None
+    available: bool
+    source: str | None = None
+    title: str | None = None
+    summary: str | None = None
+    url: str | None = None
